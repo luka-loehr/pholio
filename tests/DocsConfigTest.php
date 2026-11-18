@@ -38,13 +38,24 @@ function schema_keys(array $struct, string $prefix = ''): array
 function documented_keys(): array
 {
     $rows = [];
-    $source = (string) file_get_contents(__DIR__ . '/../docs/configuration.md');
-    preg_match_all('/^\| `([a-z_.\[\]]+)` \|.*$/m', $source, $matches, PREG_SET_ORDER);
-    foreach ($matches as [$row, $key]) {
-        if (isset($rows[$key])) {
-            throw new TestFailure("docs/configuration.md documents {$key} twice");
+    $lines = preg_split('/\R/', (string) file_get_contents(__DIR__ . '/../docs/configuration.md')) ?: [];
+    $inKeyTable = false;
+    foreach ($lines as $line) {
+        if (str_starts_with($line, '| Key |')) {
+            $inKeyTable = true;
+            continue;
         }
-        $rows[$key] = $row;
+        if ($inKeyTable && !str_starts_with($line, '|')) {
+            $inKeyTable = false;
+            continue;
+        }
+        if ($inKeyTable && preg_match('/^\| `([a-z_.\[\]]+)` \|.*$/', $line, $match) === 1) {
+            $key = $match[1];
+            if (isset($rows[$key])) {
+                throw new TestFailure("docs/configuration.md documents {$key} twice");
+            }
+            $rows[$key] = $line;
+        }
     }
 
     return $rows;
