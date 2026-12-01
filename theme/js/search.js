@@ -65,7 +65,7 @@ export const MAX_CHILDREN = 3;
 
 // Query words that carry no meaning of their own. German queries mix in English.
 const STOPWORDS_ENGLISH = 'a an and are as at be by can do does for from how i in is it my me of on or the this that to what when where why with you your';
-const STOPWORDS_GERMAN = 'aber alle als also am an auch auf aus bei bin bis bitte da dann das dass dem den der des dich die dir doch du ein eine einem einen einer eines er es fur gibt hat habe haben hier ich ihr im in ist ja jetzt kann kannst konnen man mein meine meinem meinen meiner meines mich mir mit muss nach nicht noch nochmal nur ob oder sich sie sind so soll um und uns von vor war was welche welcher welches wenn werden wer wie wieso wird wo zu zum zur ins beim vom uber dies diese dieser dieses jede jeder jedes kein keine etwas sehr immer wieder ohne ganz ganze ganzen';
+const STOPWORDS_GERMAN = 'aber alle als also am an auch auf aus bei bin bis bitte da dann das dass dem den der des dich die dir doch du ein eine einem einen einer eines er es fur gibt hat habe haben hier ich ihr im in ist ja jetzt kann kannst konnen man mein meine meinem meinen meiner meines mich mir mit muss musst mussen nach nicht noch nochmal nur ob oder sich sie sind so soll sollst sollen um und uns von vor war was welche welcher welches wenn werden wer wie wieso wird wo zu zum zur ins beim vom uber dies diese dieser dieses jede jeder jedes kein keine etwas sehr immer wieder ohne ganz ganze ganzen darf darfst durfen will willst wollen mochte mochten konnte konnten wurde wurden sollte sollten geht gehen macht machen';
 const STOPWORDS = {
   english: STOPWORDS_ENGLISH,
   german: `${STOPWORDS_GERMAN} ${STOPWORDS_ENGLISH}`,
@@ -100,6 +100,7 @@ const DETAIL_LIMIT = 60;         // pages that get the tier check and the boosts
 const FIELD_MATCH_QUALITY = 0.7; // weaker matches score, but count as neither a title, description nor section hit
 
 const QUALITY_TYPO = [1, 0.5, 0.3];
+const QUALITY_TYPO_LONG = 0.75;  // edit distance 1 on a 7+ letter word ("erinerungen" → "erinnerungen")
 
 /**
  * Ranking weights. `createSearch(index, { weights })` overrides single values, for
@@ -107,35 +108,34 @@ const QUALITY_TYPO = [1, 0.5, 0.3];
  */
 export const WEIGHTS = Object.freeze({
   // Match quality of a word for a term (1 = exact).
-  qualityInfix: 0,               // the end of an indexed compound ("konten" in "schulerkonten"); off: on the
-                                 // persona query sets it pulled in more wrong pages than right ones
-  qualityInnerInfix: 0.15,       // inside a word: "chat" in "einschatzung" barely counts
+  qualityInfix: 0.45,            // the end of an indexed compound ("konten" in "schulerkonten", "prompt" in "systemprompt")
+  qualityInnerInfix: 0.1,        // inside a word: "chat" in "einschatzung" barely counts
   qualitySharedStem: 0.63,
   qualityEnding: 0.72,
   // Field weights per term. The title needs little here: titleBoost and the tiers already
   // put title matches first, and a high value let generic title words outrank specific text.
   title: 3.4,
   keywords: 4,
-  heading: 3,
+  heading: 3.6,
   description: 2,
   path: 1.5,
   text: 1.5,                     // text saturates towards text × (textK1 + 1)
-  textK1: 2.4,                   // BM25 saturation of the text block count
-  textB: 1,                   // BM25 length normalisation by the page's text blocks
-  headingB: 0.25,                 // the same for headings and section boosts, by the page's number of sections:
+  textK1: 1.5,                   // BM25 saturation of the text block count
+  textB: 0.55,                   // BM25 length normalisation by the page's text blocks
+  headingB: 0.2,                 // the same for headings and section boosts, by the page's number of sections:
                                  // a glossary or long essay has a heading for everything
-  termShareCap: 0.3,             // most of a multi-term query's weight one term may carry
+  termShareCap: 0.65,            // most of a multi-term query's weight one term may carry
   // Page score multipliers.
-  coveragePowerShort: 1,         // score × coverage^power, coverage = idf share of the query found: for two terms
-  coveragePowerLong: 0,          // for four terms or more, the mean for three: long questions carry incidental words,
-                                 // so after stopwords their coverage does not count
+  coveragePowerShort: 1.5,       // score × coverage^power, coverage = idf share of the query found: for two terms
+  coveragePowerLong: 0.5,        // for four terms or more, the mean for three: long questions carry incidental words,
+                                 // but matching more of them still matters
   sectionBoost: 1.8,             // × (1 + boost × share²) for the section holding most of the query
-  headingBoost: 0.5,             // the same for one heading
+  headingBoost: 0.8,             // the same for one heading
   summaryBoost: 1,               // the same for title, keywords and description together
   titleBoost: 0,                 // × (1 + boost × share) for the query share in the title and keywords; off: the
                                  // tiers and the title weight already put title matches first
   pathBoost: 0.5,                // × (1 + boost × share) for the query share in the breadcrumbs and URL, with a title match
-  exactHeadingBoost: 0.8,        // × (1 + boost) for a heading that reads exactly like the query
+  exactHeadingBoost: 0.8,        // × (1 + boost) for a heading that reads like the query
 });
 
 // ------------------------------------------------------------------ Normalising
@@ -328,7 +328,7 @@ export function createSearch(index, { weights = {} } = {}) {
   const lengths = Float64Array.from(index.lengths ?? pages.map(() => 1));
   const averageLength = lengths.reduce((sum, length) => sum + length, 0) / Math.max(1, pageCount) || 1;
   const averageSections = pages.reduce((sum, page) => sum + page.sections.length, 0) / Math.max(1, pageCount) || 1;
-  const sectionNorms = Float64Array.from(pages, (page) => 1 - W.headingB + (W.headingB * page.sections.length) / averageSections);
+  const sectionNorms = Float64Array.from(pages, (page) => Math.max(1, 1 - W.headingB + (W.headingB * page.sections.length) / averageSections));
 
   const decoded = new Array(vocabulary.length);
   const postingsOf = (word) => (decoded[word] ??= decodePostings(postingStrings[word]));
@@ -414,14 +414,16 @@ export function createSearch(index, { weights = {} } = {}) {
     return out;
   }
 
-  function typoWords(term, prefix, limit) {
+  function typoWords(term, prefix, limit, maxGrowth = Infinity) {
     const max = term.length >= 7 ? 2 : 1;
     const from = lowerBound(term[0]);
     const to = lowerBound(`${term[0]}{`);
     const found = [];
     for (let word = from; word < to; word++) {
       const candidate = vocabulary[word];
-      if (prefix ? candidate.length < term.length - max : Math.abs(candidate.length - term.length) > max) continue;
+      if (prefix
+        ? (candidate.length < term.length - max || candidate.length > term.length + maxGrowth)
+        : Math.abs(candidate.length - term.length) > max) continue;
       const distance = editDistance(term, candidate, max, prefix);
       if (distance > 0 && distance <= max) found.push([word, distance]);
     }
@@ -521,13 +523,41 @@ export function createSearch(index, { weights = {} } = {}) {
           add(slot, word, W.qualitySharedStem);
         }
       }
-      // The last part of a compound ("lehrerfazit" finds "fazit").
+      // The last part of a compound ("lehrerfazit" finds "fazit", "systemprompt" finds "prompts").
       if (term.length >= TAIL_TERM_MIN) {
+        let matchedTail = false;
         for (let cut = 3; term.length - cut >= TAIL_MIN; cut++) {
-          const word = exactWord(term.slice(cut));
+          const head = term.slice(0, cut);
+          const tail = term.slice(cut);
+          const headKnown = prefixes.has(head)
+            || exactWord(head) >= 0
+            || (head.length >= 4 && (head.endsWith('s') || head.endsWith('n')) && exactWord(head.slice(0, -1)) >= 0);
+          if (headKnown) {
+            const variants = prefixWords(tail, ENDING_LIMIT).filter((w) => vocabulary[w].length <= tail.length + ENDING_GROWTH);
+            if (variants.length > 0) {
+              for (const w of variants) {
+                add(slot, w, vocabulary[w] === tail ? 0.72 : 0.7);
+              }
+              matchedTail = true;
+              break;
+            }
+          }
+          const word = exactWord(tail);
           if (word >= 0) {
-            add(slot, word, 0.3 + (0.3 * (term.length - cut)) / term.length);
+            add(slot, word, 0.3 + (0.3 * tail.length) / term.length);
+            matchedTail = true;
             break;
+          }
+        }
+        // Compound head fallback when the query compound itself is not in the index ("speicherplatz" → "speicherquoten").
+        if (!slot.strong && !matchedTail) {
+          for (let cut = term.length - TAIL_MIN; cut >= Math.max(STEM_MIN, Math.ceil(term.length / 2)); cut--) {
+            const head = term.slice(0, cut);
+            const variants = prefixWords(head, 9);
+            if (variants.length > 0 && variants.length <= 8) {
+              for (const w of variants) add(slot, w, 0.55);
+              break;
+            }
           }
         }
       }
@@ -557,8 +587,21 @@ export function createSearch(index, { weights = {} } = {}) {
 
     slots.forEach((slot, i) => {
       if (slot.strong || slot.term.length < TYPO_MIN) return;
-      for (const [word, distance] of typoWords(slot.term, typing && i === last, TYPO_LIMIT)) {
-        add(slot, word, QUALITY_TYPO[distance]);
+      const isLastTyping = typing && i === last;
+      const allowPrefix = isLastTyping || slot.term.length >= 6;
+      const maxGrowth = isLastTyping ? Infinity : ENDING_GROWTH + 2;
+      const qualityOf = (termLen, distance) => (distance === 1 && termLen >= 7 ? QUALITY_TYPO_LONG : QUALITY_TYPO[distance]);
+      for (const [word, distance] of typoWords(slot.term, allowPrefix, TYPO_LIMIT, maxGrowth)) {
+        add(slot, word, qualityOf(slot.term.length, distance));
+      }
+      // Also try typo matching on an ending-stripped stem ("erinerungen" → "erinnerung").
+      for (const ending of ENDINGS) {
+        const stem = slot.term.slice(0, slot.term.length - ending.length);
+        if (!slot.term.endsWith(ending) || stem.length < STEM_MIN) continue;
+        for (const [word, distance] of typoWords(stem, false, TYPO_LIMIT)) {
+          add(slot, word, Math.min(qualityOf(stem.length, distance), 0.72));
+        }
+        break;
       }
     });
 
@@ -586,6 +629,7 @@ export function createSearch(index, { weights = {} } = {}) {
     const parent = page.crumbs && page.crumbs.length > 1 ? page.crumbs.at(-1) : '';
     page.detail = {
       titleWords,
+      headingWords: page.sections.map((section) => (section.heading === null ? [] : plainWords(section.heading))),
       headings: page.sections.map((section) => (section.heading === null ? '' : plainWords(section.heading).join(''))),
       joined: [
         titleWords.join(''),
@@ -622,19 +666,6 @@ export function createSearch(index, { weights = {} } = {}) {
     let share = 0;
     for (let i = 0; i < slotWeights.length; i++) if (sectionHits[section.slot * slotWeights.length + i] & mask) share += slotWeights[i];
     return share / totalWeight;
-  }
-
-  function fieldScore(pageFlags, heading, texts, page) {
-    let score = (pageFlags & FIELD_TITLE ? W.title : 0)
-      + (pageFlags & FIELD_KEYWORDS ? W.keywords : 0)
-      + (pageFlags & FIELD_DESCRIPTION ? W.description : 0)
-      + (pageFlags & FIELD_PATH ? W.path : 0)
-      + (heading ? W.heading / sectionNorms[page] : 0);
-    if (texts > 0) {
-      const norm = 1 - W.textB + (W.textB * lengths[page]) / averageLength;
-      score += (W.text * texts * (W.textK1 + 1)) / (texts + W.textK1 * norm);
-    }
-    return score;
   }
 
   function rank(query) {
@@ -682,12 +713,21 @@ export function createSearch(index, { weights = {} } = {}) {
       }
     }
 
+    const bestTitle = new Float64Array(pageCount);
+    const bestKeywords = new Float64Array(pageCount);
+    const bestDesc = new Float64Array(pageCount);
+    const bestPath = new Float64Array(pageCount);
+    const bestHeading = new Float64Array(pageCount);
+    const bestText = new Float64Array(pageCount);
+    const slotSeen = new Uint8Array(pageCount);
+
     slots.forEach((slot, i) => {
       const { candidates } = slot;
+      const slotTouched = [];
       for (let c = 0; c < candidates.length; c += 2) {
         const list = postingsOf(candidates[c]);
-        const weight = candidates[c + 1] * slotIdfs[i];
-        const counts = candidates[c + 1] >= FIELD_MATCH_QUALITY;
+        const quality = candidates[c + 1];
+        const counts = quality >= FIELD_MATCH_QUALITY;
 
         // Entries of one page are adjacent: its own slot first, then its sections.
         let page = -1;
@@ -696,10 +736,21 @@ export function createSearch(index, { weights = {} } = {}) {
         let texts = 0;
         const flush = () => {
           if (page < 0) return;
-          const at = page * width + i;
-          const score = weight * fieldScore(pageFlags, heading, texts, page);
-          if (score > scores[at]) scores[at] = score;
-          if (counts) fields[at] |= pageFlags;
+          if ((pageFlags & FIELD_TITLE) && quality > bestTitle[page]) bestTitle[page] = quality;
+          if ((pageFlags & FIELD_KEYWORDS) && quality > bestKeywords[page]) bestKeywords[page] = quality;
+          if ((pageFlags & FIELD_DESCRIPTION) && quality > bestDesc[page]) bestDesc[page] = quality;
+          if ((pageFlags & FIELD_PATH) && quality > bestPath[page]) bestPath[page] = quality;
+          if (heading && quality > bestHeading[page]) bestHeading[page] = quality;
+          if (texts > 0) {
+            const norm = 1 - W.textB + (W.textB * lengths[page]) / averageLength;
+            const textScore = quality * ((W.text * texts * (W.textK1 + 1)) / (texts + W.textK1 * norm));
+            if (textScore > bestText[page]) bestText[page] = textScore;
+          }
+          if (counts) fields[page * width + i] |= pageFlags;
+          if (!slotSeen[page]) {
+            slotSeen[page] = 1;
+            slotTouched.push(page);
+          }
           if (!seen[page]) {
             seen[page] = 1;
             touched.push(page);
@@ -724,6 +775,24 @@ export function createSearch(index, { weights = {} } = {}) {
           if (counts) sectionHits[id * width + i] |= (value & FIELD_HEADING ? 1 : 0) | (value >> 3 ? 2 : 0);
         }
         flush();
+      }
+      const idf = slotIdfs[i];
+      for (const page of slotTouched) {
+        scores[page * width + i] = idf * (
+          bestTitle[page] * W.title
+          + bestKeywords[page] * W.keywords
+          + bestDesc[page] * W.description
+          + bestPath[page] * W.path
+          + (bestHeading[page] * W.heading) / sectionNorms[page]
+          + bestText[page]
+        );
+        bestTitle[page] = 0;
+        bestKeywords[page] = 0;
+        bestDesc[page] = 0;
+        bestPath[page] = 0;
+        bestHeading[page] = 0;
+        bestText[page] = 0;
+        slotSeen[page] = 0;
       }
     });
 
@@ -758,7 +827,7 @@ export function createSearch(index, { weights = {} } = {}) {
         let section = 0;
         let heading = 0;
         for (const s of page.sections) {
-          section = Math.max(section, sectionShare(sectionHits, s, slotWeights, totalWeight, 3));
+          if (page.sections.length > 1) section = Math.max(section, sectionShare(sectionHits, s, slotWeights, totalWeight, 3));
           heading = Math.max(heading, sectionShare(sectionHits, s, slotWeights, totalWeight, 1));
         }
         let summary = 0;
@@ -779,7 +848,13 @@ export function createSearch(index, { weights = {} } = {}) {
       candidate.score *= 1 + W.titleBoost * (titleShare / totalWeight);
       // The topic page of a section: one term names the section, another the page ("datenschutz … projekt").
       if (titleShare > 0) candidate.score *= 1 + W.pathBoost * (pathShare / totalWeight);
-      if (detail.headings.includes(joinedTerms) || detail.headings.includes(joinedAll)) candidate.score *= 1 + W.exactHeadingBoost;
+      const exactHeading = detail.headings.includes(joinedTerms)
+        || detail.headings.includes(joinedAll)
+        || detail.headingWords.some((hw) => hw.length > 0 && hw.length === width && hw.every((w) => {
+          const id = exactWord(w);
+          return id >= 0 && slots.some((slot) => (slot.qualities.get(id) ?? 0) >= FIELD_MATCH_QUALITY);
+        }));
+      if (exactHeading) candidate.score *= 1 + W.exactHeadingBoost;
 
       let inTitle = 0;
       let inTitleOrPath = 0;
@@ -791,6 +866,7 @@ export function createSearch(index, { weights = {} } = {}) {
       if (detail.joined.includes(joinedTerms) || detail.joined.includes(joinedAll)) candidate.tier = 3;
       else if (typing && width <= 3 && joinedAll.length >= 2 && detail.joined.some((joined) => joined.startsWith(joinedAll))) candidate.tier = 2;
       else if (isPhrase(detail.titleWords, parsed.all, typing) || isPhrase(detail.titleWords, terms, typing)) candidate.tier = 2;
+      else if (detail.titleWords.length >= 2 && detail.titleWords.some((w) => !stopwords.has(w)) && isPhrase(parsed.all, detail.titleWords, false)) candidate.tier = 2;
       else if (candidate.matched === width && activeSlots === width && inTitle > 0 && inTitleOrPath === width) candidate.tier = 1;
     }
     ranked.sort((a, b) => b.tier - a.tier || b.score - a.score || a.page - b.page);
