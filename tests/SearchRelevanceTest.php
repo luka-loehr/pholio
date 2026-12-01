@@ -62,3 +62,54 @@ test('node: twenty copies of the demo stay within budget', function (): void {
     assert_contains('200 pages', $output);
     assert_contains('5/5 budgets passed', $output);
 });
+
+test('node: ranking handles compound heads and tails, long-word typos, rare terms, plural headings and stopword titles', function (): void {
+    $root = sys_get_temp_dir() . '/pholio-relevance-de-' . bin2hex(random_bytes(6));
+    $write = static function (string $rel, string|array $contents) use ($root): void {
+        $file = $root . '/' . $rel;
+        if (!is_dir(dirname($file))) {
+            mkdir(dirname($file), 0777, true);
+        }
+        file_put_contents($file, is_array($contents) ? json_encode($contents) : $contents);
+    };
+    register_shutdown_function(static function () use ($root): void {
+        if (!is_dir($root)) {
+            return;
+        }
+        $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($root);
+    });
+
+    $write('content/meta.json', ['title' => 'Handbuch', 'pages' => ['index', 'components', 'chat-erinnerungen', 'einstellungen-konto', 'meine-daten', 'admin-prompts', 'admin-skills', 'admin-benutzer', 'admin-speicherquoten']]);
+    $write('content/index.md', "---\ntitle: Überblick\ndescription: Kurze Einführung.\n---\n\nEnthält Callouts und andere Bausteine.\n");
+    $write('content/components.md', "---\ntitle: Komponenten\ndescription: Alle verfügbaren Bausteine.\n---\n\n## Callouts\n\nEin Callout hebt Hinweise hervor. Nutzen Sie ein Callout für Warnungen.\n\n## Karten\n\nKarten verlinken auf Seiten.\n\n## Tabs\n\nTabs gruppieren Alternativen.\n\n## Schritte\n\nSchritte nummerieren Abläufe.\n");
+    $write('content/chat-erinnerungen.md', "---\ntitle: Erinnerungen\ndescription: Fakten, die der Assistent behält.\n---\n\n## Übersicht\n\nDer Assistent speichert Hinweise als Erinnerungen.\n\n## Entfernen\n\nAlle Erinnerungen lassen sich dauerhaft löschen.\n");
+    $write('content/einstellungen-konto.md', "---\ntitle: Konto und Sicherheit\ndescription: Passwort ändern und Konto löschen.\n---\n\n## Konto löschen\n\nLöschen Sie Ihr Konto endgültig. Auch beim letzten Schritt müssen Sie das Löschen bestätigen.\n");
+    $write('content/meine-daten.md', "---\ntitle: Meine Daten\ndescription: Übersicht aller gespeicherten Informationen.\n---\n\n## Archiv anfordern\n\nExportieren Sie eine Kopie Ihrer Kontodaten.\n");
+    $write('content/admin-prompts.md', "---\ntitle: Prompts\ndescription: Globale Vorlagen und System-Anweisungen bearbeiten.\n---\n\n## Vorlagen bearbeiten\n\nAdministratoren erstellen und bearbeiten zentrale Prompts.\n");
+    $write('content/admin-skills.md', "---\ntitle: Skills\ndescription: Erweiterungen für den Assistenten konfigurieren.\n---\n\n## Skill bearbeiten\n\nJeder Skill hat einen eigenen Systemprompt, den Sie hier bearbeiten können.\n");
+    $write('content/admin-benutzer.md', "---\ntitle: Benutzerverwaltung\ndescription: Konten und Rollen verwalten.\n---\n\n## Rollen\n\nEs gibt Schüler, Lehrkräfte und Superadmins.\n\n## Konten entfernen\n\nDer letzte Superadmin ist geschützt und lässt sich nicht löschen.\n");
+    $write('content/admin-speicherquoten.md', "---\ntitle: Speicherquoten\ndescription: Kontingente pro Rolle festlegen.\n---\n\n## Quoten konfigurieren\n\nLegen Sie Speicherquoten für Schüler und Lehrkräfte fest.\n");
+
+    $write('fixture.json', [
+        'cases' => [
+            ['query' => 'callout', 'top1' => '/manuals/components'],
+            ['query' => 'erinerungen löschen', 'top1' => '/manuals/chat-erinnerungen'],
+            ['query' => 'erinerung löschen', 'top1' => '/manuals/chat-erinnerungen'],
+            ['query' => 'systemprompt bearbeiten', 'top1' => '/manuals/admin-prompts'],
+            ['query' => 'speicherplatz', 'top1' => '/manuals/admin-speicherquoten'],
+            ['query' => 'letzten superadmin löschen', 'top1' => '/manuals/admin-benutzer'],
+            ['query' => 'meine daten runterladen', 'top1' => '/manuals/meine-daten'],
+        ],
+    ]);
+
+    [$status, $output] = relevance_node([
+        '--relevance', '--content', $root . '/content', '--base-url', '/manuals', '--tokenizer', 'german',
+        '--fixture', $root . '/fixture.json',
+    ]);
+    assert_same(0, $status, $output);
+    assert_true(preg_match('/7\/7 relevance cases pass/', $output) === 1, $output);
+});
