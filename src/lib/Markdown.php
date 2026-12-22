@@ -235,6 +235,7 @@ final class Markdown
         ]],
         'ImageZoom' => ['void', [
             'src' => ['string', true],
+            'dark' => ['string', false],
             'alt' => ['string', false],
             'width' => ['int', false],
             'height' => ['int', false],

@@ -394,6 +394,8 @@ by itself, so one file works in light and dark.
 <ImageZoom src="./assets/components/pipeline.svg" alt="The build pipeline, enlarged on click" width="720" height="200" />
 ````
 
+For separate light and dark captures, supply `dark` alongside `src`. The expanded view uses the visible capture.
+
 ### Markdown image
 
 A plain Markdown image renders as one bordered image, sized from the file.

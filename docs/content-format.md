@@ -96,7 +96,7 @@ Icons are lucide names such as `book-open`; an unknown name stops the build.
 | `Cards` | none | `Card` |
 | `Card` | `title` (required), `description`, `href`, `icon` | none |
 | `Screenshot` | `src` (required), `dark`, `alt` | none |
-| `ImageZoom` | `src` (required), `alt`, `width`, `height` | none |
+| `ImageZoom` | `src` (required), `dark`, `alt`, `width`, `height` | none |
 | `Banner` | `id`, `variant` (`normal`, `rainbow`), `height`, `changeLayout` | Markdown |
 | `Tabs` | `items`, `groupId`, `persist`, `updateAnchor`, `defaultIndex`, `label` | `Tab` |
 | `Tab` | `value` | Markdown |

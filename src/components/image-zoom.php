@@ -19,10 +19,20 @@ require_once __DIR__ . '/../lib/Html.php';
  * no image optimiser. `sizes`, `data-nimg` and `style="color:transparent"` are
  * kept because the styles select on them.
  *
- * @param array{src:string, alt?:?string, width?:?int, height?:?int} $props
+ * @param array{src:string, dark?:?string, alt?:?string, width?:?int, height?:?int} $props
  */
 function nd_image_zoom(array $props): string
 {
+    // Separate zoom targets keep the decoded image and the dialog in sync.
+    if (isset($props['dark'])) {
+        $dark = $props['dark'];
+        unset($props['dark']);
+        $lightImage = nd_image_zoom($props);
+        $props['src'] = $dark;
+        return Html::tag('span', ['class' => 'nd-figure-light nd-figure-twin'], $lightImage)
+            . Html::tag('span', ['class' => 'nd-figure-dark'], nd_image_zoom($props));
+    }
+
     $img = Html::voidTag('img', [
         'alt' => $props['alt'] ?? '',
         'loading' => 'lazy',

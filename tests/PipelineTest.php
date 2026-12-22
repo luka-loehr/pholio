@@ -76,6 +76,16 @@ test('Screenshot emits the explicit dark twin, sized from content.asset_root', f
     assert_contains('<img src="/images/pipeline-dark.svg" alt="" width="1440" height="900" loading="lazy" decoding="async" aria-hidden="true" class="nd-figure-dark">', $html);
 });
 
+test('ImageZoom keeps each theme in its own zoom target', function (): void {
+    require_once __DIR__ . "/../src/components/image-zoom.php";
+    $html = Pholio\nd_image_zoom(['src' => '/day.webp', 'dark' => '/night.webp', 'alt' => 'Page']);
+    assert_contains('nd-figure-light nd-figure-twin', $html);
+    assert_contains('nd-figure-dark', $html);
+    assert_true(substr_count($html, 'data-rmiz-content') === 2);
+    assert_contains('src="/day.webp"', $html);
+    assert_contains('src="/night.webp"', $html);
+});
+
 test('a plain Markdown image is sized from the asset root, ImageZoom keeps its attributes', function (): void {
     $html = page('/guide/writing-pages');
     assert_contains('<img alt="An indigo colour scale from 50 to 950" src="/images/color-scale.svg" width="1600" height="600" loading="lazy" decoding="async" class="nd-image">', $html);

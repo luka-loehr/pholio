@@ -225,6 +225,7 @@ final class RenderCatalogue
             case 'ImageZoom':
                 return nd_image_zoom([
                     'src' => $ctx->asset((string) $attrs['src']),
+                    'dark' => isset($attrs['dark']) ? $ctx->asset((string) $attrs['dark']) : null,
                     'alt' => $attrs['alt'] ?? null,
                     'width' => $attrs['width'] ?? null,
                     'height' => $attrs['height'] ?? null,
