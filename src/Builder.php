@@ -338,7 +338,7 @@ class Builder
         // The start page has no ScrollArea, so no scrollbar <style> either.
         return nd_document(
             $this->head($this->config['homeTitle'], null, false, $this->canonical($this->config['homeUrl'], true)) + ($agents?->homeHead() ?? []) + ['social' => $cards?->homeHead() ?? []],
-            $this->searchPortal() . nd_home_layout($this->config, $tree),
+            $this->searchPortal() . nd_home_layout($this->config, $tree, $this->slots()['home']),
         );
     }
 
@@ -666,7 +666,7 @@ class Builder
      * run once per build, in a scope of its own, and has to return a string; the
      * same HTML goes on every docs page, verbatim.
      *
-     * @return array{sidebar:string, toc:string, footer:string}
+     * @return array{sidebar:string, toc:string, footer:string, home:string}
      */
     public function slots(): array
     {

@@ -298,7 +298,7 @@ test('slots: known names resolve against the config directory, unknown names and
         ['footer' => '/site/slots/footer.php', 'sidebar' => '/abs/sidebar.php'],
         config(['slots' => ['footer' => 'slots/footer.php', 'sidebar' => '/abs/sidebar.php']])['slots'],
     );
-    config_error(['slots' => ['nav' => 'x.php']], 'slots: unknown slot "nav", expected one of sidebar, toc, footer');
+    config_error(['slots' => ['nav' => 'x.php']], 'slots: unknown slot "nav", expected one of sidebar, toc, footer, home');
     config_error(['slots' => ['toc' => ' ']], 'slots.toc: expected the path of a PHP file, got " "');
     config_error(['slots' => ['toc' => 42]], 'slots');
     config_error(['slots' => 'footer.php'], 'slots');

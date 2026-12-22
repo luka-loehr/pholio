@@ -198,7 +198,7 @@ test('a bad config exits 2 and names the key', function (): void {
         "['title' => 42, 'content_dir' => 'content', 'output_dir' => 'out']" => 'title: expected a string, got 42',
         "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'logo_size' => '24']" => 'logo_size: expected an integer, got "24"',
         "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'components' => ['Download' => 'x']]" => 'planned: components is not implemented yet',
-        "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'slots' => ['nav' => 'x.php']]" => 'slots: unknown slot "nav", expected one of sidebar, toc, footer',
+        "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'slots' => ['nav' => 'x.php']]" => 'slots: unknown slot "nav", expected one of sidebar, toc, footer, home',
         "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'nav' => [['title' => 'A', 'href' => '/a', 'active' => 'all']]]" => 'nav.0.active: expected one of exact, prefix, got "all"',
         "['title' => 'Site', 'content_dir' => 'missing', 'output_dir' => 'out']" => 'content directory not found: ',
         "'not an array'" => 'the config file must return an array',
@@ -352,6 +352,16 @@ test('theme.tokens and theme.custom_css reach the stylesheet: tokens at the pale
     [$code, , $err] = build_cli(['build', '--config', $missing . '/pholio.config.php', '--quiet']);
     assert_same(2, $code, $err);
     assert_contains('theme.custom_css not found', $err);
+});
+
+test('slots: a home slot renders only on the start page', function (): void {
+    $dir = build_pages(['index.md' => "Guide.\n"], "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'docs_path' => '/guide', 'home' => ['title' => 'Start'], 'slots' => ['home' => 'media.php']]");
+    file_put_contents($dir . '/media.php', "<?php return '<section id=\"listen\">Listen</section>';\n");
+    [$code, , $err] = build_cli(['build', '--config', $dir . '/pholio.config.php', '--quiet']);
+    assert_same(0, $code, $err);
+    $home = (string) file_get_contents($dir . '/out/index.html');
+    assert_contains('<div class="nd-slot nd-slot-home" data-slot="home"><section id="listen">Listen</section></div>', $home);
+    assert_true(!str_contains((string) file_get_contents($dir . '/out/guide/index.html'), 'nd-slot-home'));
 });
 
 test('slots: the HTML of each slot file lands in its place on every docs page, verbatim and static', function (): void {

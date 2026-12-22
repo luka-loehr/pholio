@@ -1040,8 +1040,8 @@ final class Config
      * @param ?string $logoUrl the header logo's URL, placeholders resolved
      * @return array<string, mixed>|null
      */
-    /** Slot names of `slots`: where the HTML of a slot file is placed on every docs page. */
-    public const SLOTS = ['sidebar', 'toc', 'footer'];
+    /** Slot names of `slots`: where the HTML of a slot file is placed in the layout. */
+    public const SLOTS = ['sidebar', 'toc', 'footer', 'home'];
 
     /**
      * `slots`: slot name => PHP file. Unknown names and blank paths are errors; the
