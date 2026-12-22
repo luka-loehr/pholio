@@ -11,6 +11,10 @@ or the configuration schema; such changes are listed under **Changed**.
 
 ### Added
 
+- `ImageZoom` accepts a `dark` image. Both the article and the expanded view
+  follow the selected color scheme.
+- `slots.home` places custom HTML on the start page, including sites where
+  the first documentation page serves as the home page.
 - `slots`: HTML of your own at three fixed places of every docs page. `sidebar`
   (below the page tree, also in the drawer), `toc` (below the table of contents)
   and `footer` (below the previous and next links) each name a PHP file that
@@ -24,6 +28,11 @@ or the configuration schema; such changes are listed under **Changed**.
 
 - `slots` is no longer a planned key: a value other than `[]` used to stop with
   `planned: slots is not implemented yet`. `components` is the last planned key.
+
+### Fixed
+
+- Search handles compounds, typos in long words and title phrases. Ranking
+  combines matches across fields and preserves the weight of rare terms.
 
 ## [0.6.0] - 2026-11-18
 
