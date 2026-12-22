@@ -428,7 +428,7 @@ A slot puts HTML of your own at a fixed place in a layout.
 
 | Slot | Place |
 | --- | --- |
-| `home` | Only on the start page, after the hero and cards. Useful for a video or podcast player. |
+| `home` | After the hero and cards, or after the article body at the site root when `home` is `null`. Useful for a video or podcast player. |
 | `sidebar` | Below the page tree, in the sidebar and in the drawer on small screens |
 | `toc` | Below the table of contents; a page without headings has no table of contents and so no slot |
 | `footer` | Below the previous and next links, at the end of the article |

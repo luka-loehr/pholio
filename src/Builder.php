@@ -318,11 +318,14 @@ class Builder
         $actions = $agents?->pageActions($url);
 
         $slots = $this->slots();
+        $homeSlot = $config['home'] === null && $url === $config['homeUrl']
+            ? nd_slot('home', $slots['home'])
+            : '';
 
         $inner = nd_header($config, $url, $tabs['tabs'], $tabs['selected'])
             . nd_sidebar($config, $tree, $url, $tabs['groups'], $slots['sidebar'])
             . nd_toc_popover($toc, $pageName)
-            . nd_page($data, $tree->breadcrumb($url), $this->body($document, $file), $tree->footerItems($url), $actions === null ? '' : nd_page_actions($actions), $slots['footer'])
+            . nd_page($data, $tree->breadcrumb($url), $this->body($document, $file) . $homeSlot, $tree->footerItems($url), $actions === null ? '' : nd_page_actions($actions), $slots['footer'])
             . nd_toc($toc, $slots['toc']);
 
         $title = str_replace('{title}', (string) ($frontmatter['title'] ?? $data['title']), $config['titleTemplate']);

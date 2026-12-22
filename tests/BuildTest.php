@@ -364,6 +364,17 @@ test('slots: a home slot renders only on the start page', function (): void {
     assert_true(!str_contains((string) file_get_contents($dir . '/out/guide/index.html'), 'nd-slot-home'));
 });
 
+test('slots: a docs-only site shows home content at its root before footer navigation', function (): void {
+    $dir = build_pages(['index.md' => "Guide.\n", 'next.md' => "Next.\n"], "['title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out', 'base_path' => '/manuals', 'slots' => ['home' => 'media.php']]");
+    file_put_contents($dir . '/media.php', "<?php return '<section>Listen</section>';\n");
+    [$code, , $err] = build_cli(['build', '--config', $dir . '/pholio.config.php', '--quiet']);
+    assert_same(0, $code, $err);
+    $home = (string) file_get_contents($dir . '/out/index.html');
+    assert_contains('nd-slot-home', $home);
+    assert_true(strpos($home, 'nd-slot-home') > strpos($home, 'Guide.</p>'));
+    assert_true(!str_contains((string) file_get_contents($dir . '/out/next/index.html'), 'nd-slot-home'));
+});
+
 test('slots: the HTML of each slot file lands in its place on every docs page, verbatim and static', function (): void {
     $base = "'title' => 'Site', 'content_dir' => 'content', 'output_dir' => 'out'";
     $pages = ['index.md' => "## Heading\n\nStart.\n", 'plain.md' => "No headings here.\n"];
