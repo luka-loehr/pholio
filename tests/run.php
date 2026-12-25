@@ -157,21 +157,44 @@ if (!function_exists('test')) {
     }
 }
 
+function pholio_detect_cpu_count(): int
+{
+    $env = getenv('PHOLIO_TEST_JOBS');
+    if (is_string($env) && ctype_digit($env) && (int) $env >= 1) {
+        return (int) $env;
+    }
+    if (is_readable('/proc/cpuinfo')) {
+        $n = substr_count((string) file_get_contents('/proc/cpuinfo'), 'processor');
+        if ($n >= 1) {
+            return min(8, $n);
+        }
+    }
+    $out = @shell_exec('sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null');
+    $n = is_string($out) ? (int) trim($out) : 1;
+
+    return min(8, max(1, $n));
+}
+
 /** @param list<string> $args */
 function pholio_run_suite(array $args): int
 {
     $only = null;
     $requireSkipsFree = false;
+    $jobs = pholio_detect_cpu_count();
     for ($i = 0; $i < count($args); $i++) {
         $arg = $args[$i];
         if ($arg === '--only' && isset($args[$i + 1])) {
             $only = array_filter(array_map('trim', explode(',', $args[++$i])), 'strlen');
         } elseif (str_starts_with($arg, '--only=')) {
             $only = array_filter(array_map('trim', explode(',', substr($arg, 7))), 'strlen');
+        } elseif (($arg === '--jobs' || $arg === '-j') && isset($args[$i + 1]) && ctype_digit($args[$i + 1])) {
+            $jobs = max(1, (int) $args[++$i]);
+        } elseif (str_starts_with($arg, '--jobs=') && ctype_digit(substr($arg, 7))) {
+            $jobs = max(1, (int) substr($arg, 7));
         } elseif ($arg === '--require-node') {
             $requireSkipsFree = true;
         } else {
-            fwrite(STDERR, "run.php: unknown argument: {$arg}\nusage: php tests/run.php [--only Name,Name] [--require-node]\n");
+            fwrite(STDERR, "run.php: unknown argument: {$arg}\nusage: php tests/run.php [--only Name,Name] [--jobs N] [--require-node]\n");
 
             return 2;
         }
@@ -190,25 +213,78 @@ function pholio_run_suite(array $args): int
         $files = array_values(array_filter($files, static fn(string $f): bool => in_array(basename($f), $wanted, true)));
     }
 
+    // Schedule heaviest suites first across parallel workers while reporting in deterministic alphabetical order.
+    $heavyWeight = [
+        'BuildTest.php' => 100,
+        'ShareCardTest.php' => 90,
+        'CliTest.php' => 80,
+        'HighlightFallbackTest.php' => 70,
+        'RenderTest.php' => 60,
+        'SearchRelevanceTest.php' => 50,
+        'PipelineTest.php' => 40,
+        'HighlightTest.php' => 30,
+    ];
+    $queue = $files;
+    if ($jobs > 1 && count($queue) > 1) {
+        usort($queue, static function (string $a, string $b) use ($heavyWeight): int {
+            $wa = $heavyWeight[basename($a)] ?? 0;
+            $wb = $heavyWeight[basename($b)] ?? 0;
+
+            return $wb <=> $wa ?: strcmp($a, $b);
+        });
+    }
+
+    /** @var array<string, array{code:int, raw:string}> */
+    $results = [];
+    /** @var array<int, array{file:string, proc:resource, pipe:resource, buf:string}> */
+    $running = [];
+    $nextIdx = 0;
+
+    while ($nextIdx < count($queue) || $running !== []) {
+        while ($nextIdx < count($queue) && count($running) < $jobs) {
+            $file = $queue[$nextIdx++];
+            $proc = proc_open([PHP_BINARY, $file], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+            if (!is_resource($proc)) {
+                $results[$file] = ['code' => 1, 'raw' => ''];
+                continue;
+            }
+            stream_set_blocking($pipes[1], false);
+            $running[(int) $pipes[1]] = ['file' => $file, 'proc' => $proc, 'pipe' => $pipes[1], 'buf' => ''];
+        }
+        if ($running === []) {
+            break;
+        }
+        $read = array_map(static fn(array $w) => $w['pipe'], $running);
+        $write = null;
+        $except = null;
+        @stream_select($read, $write, $except, 0, 200_000);
+        foreach ($read as $pipe) {
+            $id = (int) $pipe;
+            $chunk = fread($pipe, 65536);
+            if ($chunk !== false && $chunk !== '') {
+                $running[$id]['buf'] .= $chunk;
+            }
+            if (feof($pipe)) {
+                fclose($pipe);
+                $code = proc_close($running[$id]['proc']);
+                $results[$running[$id]['file']] = ['code' => $code, 'raw' => $running[$id]['buf']];
+                unset($running[$id]);
+            }
+        }
+    }
+
     $failed = [];
     foreach ($files as $file) {
         $name = basename($file, '.php');
         echo "== {$name}\n";
-        $output = [];
-        $process = proc_open([PHP_BINARY, $file], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
-        if (!is_resource($process)) {
-            $failed[] = $name;
-            continue;
+        $res = $results[$file] ?? ['code' => 1, 'raw' => ''];
+        $lines = $res['raw'] === '' ? [] : explode("\n", rtrim($res['raw'], "\n"));
+        foreach ($lines as $line) {
+            echo '   ', $line, "\n";
         }
-        while (($line = fgets($pipes[1])) !== false) {
-            echo '   ', $line;
-            $output[] = $line;
-        }
-        fclose($pipes[1]);
-        $code = proc_close($process);
-        $skipped = array_filter($output, static fn(string $l): bool => str_starts_with($l, 'SKIP:'));
-        if ($code !== 0 || ($requireSkipsFree && $skipped !== [])) {
-            $failed[] = $name . ($code === 0 ? ' (skips not allowed)' : " (exit {$code})");
+        $skipped = array_filter($lines, static fn(string $l): bool => str_starts_with($l, 'SKIP:'));
+        if ($res['code'] !== 0 || ($requireSkipsFree && $skipped !== [])) {
+            $failed[] = $name . ($res['code'] === 0 ? ' (skips not allowed)' : " (exit {$res['code']})");
         }
     }
 
