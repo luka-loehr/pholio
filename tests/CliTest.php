@@ -118,7 +118,7 @@ test('unknown command and flag exit 2', function (): void {
 
 test('removed flags are unknown', function (): void {
     foreach (['--home', '--base', '--asset-base', '--brand-dir'] as $flag) {
-        assert_same(2, pholio(['build', $flag, '/x'])[0], $flag);
+        assert_same(2, pholio_inline(['build', $flag, '/x'])[0], $flag);
     }
 });
 
