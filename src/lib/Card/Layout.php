@@ -37,6 +37,9 @@ final class Layout
     private const MARGIN_TOP = 72;
     private const MARGIN_BOTTOM = 72;
 
+    /** @var array<string, array{canvas: Canvas, headerBottom: int}> */
+    private static array $pageBaseCache = [];
+
     /**
      * @param array{brand: string, logo: ?Svg, heading: Text, text: Text,
      *   colors: array{background: array{0:int,1:int,2:int}, foreground: array{0:int,1:int,2:int},
@@ -45,14 +48,27 @@ final class Layout
     public static function page(array $style, string $title, ?string $description, string $location): Canvas
     {
         $colors = $style['colors'];
-        $canvas = new Canvas(self::WIDTH, self::HEIGHT, $colors['background']);
         $heading = $style['heading'];
         $text = $style['text'];
         $width = self::WIDTH - 2 * self::MARGIN_X;
 
-        // Header: logo and brand, the brand's capitals centred on the logo.
-        $headerBottom = self::header($canvas, $style, self::MARGIN_X, self::MARGIN_TOP, 56.0, 36.0);
-        self::bar($canvas, $colors['accent']);
+        // Cache the invariant page chrome (2.27 MB background + SVG logo + brand + accent bar)
+        // and clone on copy-on-write per page instead of re-rasterizing chrome on every page.
+        $cacheKey = spl_object_id($heading)
+            . ':' . ($style['logo'] !== null ? spl_object_id($style['logo']) : 0)
+            . ':' . $style['brand']
+            . ':' . implode(',', [...$colors['background'], ...$colors['foreground'], ...$colors['accent']]);
+        if (!isset(self::$pageBaseCache[$cacheKey])) {
+            $base = new Canvas(self::WIDTH, self::HEIGHT, $colors['background']);
+            $hb = self::header($base, $style, self::MARGIN_X, self::MARGIN_TOP, 56.0, 36.0);
+            self::bar($base, $colors['accent']);
+            if (count(self::$pageBaseCache) >= 8) {
+                self::$pageBaseCache = [];
+            }
+            self::$pageBaseCache[$cacheKey] = ['canvas' => $base, 'headerBottom' => $hb];
+        }
+        $canvas = clone self::$pageBaseCache[$cacheKey]['canvas'];
+        $headerBottom = self::$pageBaseCache[$cacheKey]['headerBottom'];
 
         // Footer: host and path on one line.
         $footerSize = 28.0;
