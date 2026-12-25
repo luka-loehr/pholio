@@ -48,17 +48,18 @@ final class Canvas
             $maskRow = $row * $w;
             $out = (($y0 + $row) * $this->width + $x0) * 3;
             for ($col = $colStart; $col < $colEnd; $col++) {
-                $a = ord($alpha[$maskRow + $col]);
-                if ($a === 0) {
+                $byte = $alpha[$maskRow + $col];
+                if ($byte === "\x00") {
                     continue;
                 }
                 $p = $out + 3 * $col;
-                if ($a === 255) {
+                if ($byte === "\xff") {
                     $pixels[$p] = $solid[0];
                     $pixels[$p + 1] = $solid[1];
                     $pixels[$p + 2] = $solid[2];
                     continue;
                 }
+                $a = ord($byte);
                 $keep = 255 - $a;
                 $pixels[$p] = chr(intdiv(ord($pixels[$p]) * $keep + $r * $a + 127, 255));
                 $pixels[$p + 1] = chr(intdiv(ord($pixels[$p + 1]) * $keep + $g * $a + 127, 255));
